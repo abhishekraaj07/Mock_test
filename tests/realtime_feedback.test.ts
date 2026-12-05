@@ -1,8 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateAnswerFeedback } from '../server/routes/attempts';
+import { evaluateAnswerFeedback, shouldRevealAnswerFeedback } from '../server/routes/attempts';
 
 describe('Real-Time Right/Wrong Answer Feedback & Explanation Engine', () => {
+  it('reveals feedback only after explicit submission in Practice mode', () => {
+    assert.equal(shouldRevealAnswerFeedback('Practice', true), true);
+    assert.equal(shouldRevealAnswerFeedback('Practice', false), false);
+    assert.equal(shouldRevealAnswerFeedback('Full Length', true), false);
+    assert.equal(shouldRevealAnswerFeedback('Previous Year', true), false);
+  });
+
   const mockOptions = [
     { id: 'opt-1', optionKey: 'A', optionText: 'Linear Search O(n)', isCorrect: false },
     { id: 'opt-2', optionKey: 'B', optionText: 'Binary Search O(log n)', isCorrect: true },
