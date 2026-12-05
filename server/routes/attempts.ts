@@ -12,6 +12,10 @@ export interface AnswerFeedback {
   shortcut: string | null;
 }
 
+export function shouldRevealAnswerFeedback(testType: string, submitAnswer: boolean): boolean {
+  return testType === 'Practice' && submitAnswer;
+}
+
 export function evaluateAnswerFeedback(
   selectedOption: string | null | undefined,
   options: Array<{ optionKey: string; optionText: string; isCorrect: boolean }>,
@@ -205,18 +209,12 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
             id: opt.id,
             optionKey: opt.optionKey,
             optionText: opt.optionText,
-            ...(isPracticeMode ? { isCorrect: opt.isCorrect } : {}),
           }))
           .sort((a, b) => a.optionKey.localeCompare(b.optionKey)),
         selectedOption: ans?.selectedOption || null,
         isMarked: ans?.isMarked || false,
         timeSpent: ans?.timeSpent || 0,
       };
-
-      if (isPracticeMode) {
-        mappedQuestion.explanation = q.explanation;
-        mappedQuestion.shortcut = q.shortcut;
-      }
 
       return mappedQuestion;
     });
@@ -269,6 +267,7 @@ router.post('/:id/answer', authenticate, async (req: AuthRequest, res: Response)
     }
 
     const { questionId, selectedOption, isMarked, timeSpent } = parseResult.data;
+    const submitAnswer = req.body?.submitAnswer === true;
 
     const attempt = await prisma.attempt.findUnique({
       where: { id },
@@ -358,7 +357,7 @@ router.post('/:id/answer', authenticate, async (req: AuthRequest, res: Response)
 
     // Compute instant answer feedback for real-time practice and explanation
     let feedback: AnswerFeedback | null = null;
-    if (selectedOption) {
+    if (shouldRevealAnswerFeedback(attempt.test.testType, submitAnswer) && selectedOption) {
       const qData = await prisma.question.findUnique({
         where: { id: questionId },
         include: { options: true },
