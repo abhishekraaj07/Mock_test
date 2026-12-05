@@ -44,6 +44,7 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reportingQuestion, setReportingQuestion] = useState<ActiveQuestion | null>(null);
 
@@ -512,28 +513,49 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     const nextMap = new Map<string, QuestionAnswerState>(userAnswers).set(currentQ.questionId, updated);
     setUserAnswers(nextMap);
 
-    // Instant local evaluation if correct option is present in questions array
-    if (instantFeedbackEnabled) {
-      const correctOpt = currentQ.options?.find((o: any) => o.isCorrect);
-      if (correctOpt) {
-        setFeedbackMap((prev) => ({
-          ...prev,
-          [currentQ.questionId]: {
-            isCorrect: correctOpt.optionKey === optionKey,
-            correctOptionKey: correctOpt.optionKey,
-            correctOptionText: correctOpt.optionText,
-            explanation: currentQ.explanation,
-            shortcut: currentQ.shortcut,
-          },
-        }));
-      }
-    }
-
     // 1. Instantaneous local persistence
     saveDraftToLocalStorage(nextMap);
 
     // 2. Debounced auto-save to server
     triggerDebouncedSave(currentQ.questionId, optionKey, updated.isMarked, updated.timeSpent);
+  };
+
+  // Explicit per-question submission is available only in Practice mode.
+  const handleSubmitAnswer = async () => {
+    const currentQ = getCurrentQuestion();
+    const answer = currentQ ? userAnswers.get(currentQ.questionId) : null;
+    if (!currentQ || !answer?.selectedOption || !data?.attempt.isPracticeMode || answerSubmitting) return;
+
+    setAnswerSubmitting(true);
+    await flushPendingSave();
+    try {
+      const token = localStorage.getItem('abhi_token');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`/api/attempts/${attemptId}/answer`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          questionId: currentQ.questionId,
+          selectedOption: answer.selectedOption,
+          isMarked: answer.isMarked,
+          timeSpent: answer.timeSpent,
+          submitAnswer: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.feedback) {
+        throw new Error(json.error?.message || 'Could not submit this answer. Please retry.');
+      }
+      setFeedbackMap((prev) => ({ ...prev, [currentQ.questionId]: json.feedback }));
+      setSaveStatus('saved');
+      setLastSavedAt(new Date());
+    } catch (err: any) {
+      alert(err.message || 'Unable to submit answer. Please retry.');
+    } finally {
+      setAnswerSubmitting(false);
+    }
   };
 
   // Clear response handler
@@ -1206,6 +1228,7 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
                         name={`question-${currentQ?.questionId || safeIndex}`}
                         value={opt.optionKey}
                         checked={isChecked}
+                        disabled={Boolean(data.attempt.isPracticeMode && feedbackMap[currentQ?.questionId || ''])}
                         onChange={() => handleOptionChange(opt.optionKey)}
                         className="h-4 w-4 accent-[var(--accent)] cursor-pointer shrink-0"
                       />
@@ -1220,8 +1243,20 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
               })}
             </fieldset>
 
+            {data.attempt.isPracticeMode && curAnswer?.selectedOption && !feedbackMap[currentQ.questionId] && (
+              <button
+                type="button"
+                id="submit-answer-btn"
+                onClick={handleSubmitAnswer}
+                disabled={answerSubmitting}
+                className="rounded bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {answerSubmitting ? 'Checking answer...' : 'Submit Answer'}
+              </button>
+            )}
+
             {/* Real-time Detailed Explanation & Solution Card */}
-            {instantFeedbackEnabled && curAnswer?.selectedOption && (
+            {instantFeedbackEnabled && curAnswer?.selectedOption && feedbackMap[currentQ?.questionId || ''] && (
               <div className="mt-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/20 p-5 space-y-3 transition-all animate-in fade-in duration-200">
                 <div className="flex items-center justify-between border-b border-emerald-200/60 dark:border-emerald-900/40 pb-2">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -1236,22 +1271,33 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
                 </div>
 
                 <div className="text-sm text-[var(--ink)] leading-relaxed font-sans">
-                  {feedbackMap[currentQ?.questionId || '']?.explanation ||
-                    currentQ?.explanation || (
-                      <p className="italic text-xs opacity-75">
-                        Answer submitted. Review the core conceptual theory for {currentQ?.subjectName} to strengthen problem solving.
-                      </p>
-                    )}
+                  {feedbackMap[currentQ?.questionId || '']?.explanation || 'No explanation is available for this question.'}
                 </div>
 
-                {(feedbackMap[currentQ?.questionId || '']?.shortcut || currentQ?.shortcut) && (
+                {feedbackMap[currentQ?.questionId || '']?.shortcut && (
                   <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs flex items-start gap-2 text-amber-900 dark:text-amber-200">
                     <Zap size={15} className="mt-0.5 text-amber-600 dark:text-amber-400 shrink-0" />
                     <div>
                       <span className="font-bold">Exam Pro Shortcut: </span>
-                      <span>{feedbackMap[currentQ?.questionId || '']?.shortcut || currentQ?.shortcut}</span>
+                      <span>{feedbackMap[currentQ?.questionId || '']?.shortcut}</span>
                     </div>
                   </div>
+                )}
+                {data.attempt.isPracticeMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedbackMap((prev) => {
+                        const next = { ...prev };
+                        delete next[currentQ.questionId];
+                        return next;
+                      });
+                      handleClearResponse();
+                    }}
+                    className="rounded border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--paper)]"
+                  >
+                    Try Again
+                  </button>
                 )}
               </div>
             )}
