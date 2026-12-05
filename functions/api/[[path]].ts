@@ -1088,6 +1088,7 @@ export async function onRequest(context: any): Promise<Response> {
         negativeMarks: test?.negativeMarks ?? 0.25,
         totalMarks: test?.totalMarks || 100,
         isPracticeMode: test?.testType === 'Practice',
+        allowsInstantSolution: test?.testType === 'Practice' || test?.testType === 'Sectional',
       },
       questions: qList,
     });

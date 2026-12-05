@@ -215,6 +215,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
         negativeMarks: attempt.test.negativeMarks,
         totalMarks: attempt.test.totalMarks,
         isPracticeMode,
+        allowsInstantSolution: isPracticeMode || attempt.test.testType === 'Sectional',
       },
       questions,
     });
