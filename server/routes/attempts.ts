@@ -3,35 +3,14 @@ import { prisma } from '../db';
 import { AuthRequest, authenticate } from '../middleware/auth';
 import { score, scoreItemizedQuestions } from '../scoring';
 import { SaveAnswerSchema } from '../validators/schemas';
+import {
+  type AnswerFeedback,
+  evaluateAnswerFeedback,
+  shouldRevealAnswerFeedback,
+} from '../../src/lib/answerFeedback';
 
-export interface AnswerFeedback {
-  isCorrect: boolean;
-  correctOptionKey: string;
-  correctOptionText: string;
-  explanation: string | null;
-  shortcut: string | null;
-}
-
-export function shouldRevealAnswerFeedback(testType: string, submitAnswer: boolean): boolean {
-  return testType === 'Practice' && submitAnswer;
-}
-
-export function evaluateAnswerFeedback(
-  selectedOption: string | null | undefined,
-  options: Array<{ optionKey: string; optionText: string; isCorrect: boolean }>,
-  explanation?: string | null,
-  shortcut?: string | null
-): AnswerFeedback | null {
-  if (!selectedOption) return null;
-  const correctOpt = options.find((o) => o.isCorrect);
-  return {
-    isCorrect: correctOpt ? correctOpt.optionKey === selectedOption : false,
-    correctOptionKey: correctOpt?.optionKey || '',
-    correctOptionText: correctOpt?.optionText || '',
-    explanation: explanation || null,
-    shortcut: shortcut || null,
-  };
-}
+export type { AnswerFeedback };
+export { evaluateAnswerFeedback, shouldRevealAnswerFeedback };
 
 const router = Router();
 
