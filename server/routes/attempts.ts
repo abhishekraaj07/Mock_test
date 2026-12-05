@@ -428,6 +428,14 @@ router.post('/:id/submit', authenticate, async (req: AuthRequest, res: Response)
       });
     }
 
+    if (attempt.status === 'EXPIRED') {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ATTEMPT_EXPIRED', message: 'The examination time limit has expired.' },
+        expired: true,
+      });
+    }
+
     // Idempotent: if already completed, return existing score directly (§Phase 6)
     if (attempt.status === 'COMPLETED') {
       return res.json({
@@ -442,6 +450,16 @@ router.post('/:id/submit', authenticate, async (req: AuthRequest, res: Response)
 
     const test = attempt.test;
     const submittedAt = new Date();
+    const elapsedSecondsAtSubmit = (submittedAt.getTime() - new Date(attempt.startedAt).getTime()) / 1000;
+    const gracePeriodSeconds = 30;
+    if (test.testType !== 'Practice' && elapsedSecondsAtSubmit > (test.duration * 60 + gracePeriodSeconds)) {
+      await prisma.attempt.update({ where: { id: attempt.id }, data: { status: 'EXPIRED' } });
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ATTEMPT_EXPIRED', message: 'The examination time limit has expired.' },
+        expired: true,
+      });
+    }
     const timeTaken = Math.max(1, Math.floor((submittedAt.getTime() - new Date(attempt.startedAt).getTime()) / 1000));
 
     const answerMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
