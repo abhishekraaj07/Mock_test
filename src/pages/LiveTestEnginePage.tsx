@@ -498,6 +498,7 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
   };
 
   // Option select handler with debounced auto-save & crash prevention
+    // Option select handler with debounced auto-save & crash prevention
   const handleOptionChange = (optionKey: string) => {
     const currentQ = getCurrentQuestion();
     if (!currentQ) return;
@@ -513,14 +514,22 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     const nextMap = new Map<string, QuestionAnswerState>(userAnswers).set(currentQ.questionId, updated);
     setUserAnswers(nextMap);
 
+    // A changed choice invalidates prior feedback and requires an explicit resubmission.
+    setFeedbackMap((previous) => {
+      if (!previous[currentQ.questionId]) return previous;
+      const next = { ...previous };
+      delete next[currentQ.questionId];
+      return next;
+    });
+
     // 1. Instantaneous local persistence
     saveDraftToLocalStorage(nextMap);
 
-    // 2. Debounced auto-save to server
+    // 2. Debounced auto-save to server (never reveals answer keys)
     triggerDebouncedSave(currentQ.questionId, optionKey, updated.isMarked, updated.timeSpent);
   };
 
-  // Explicit per-question submission is available only in Practice mode.
+// Explicit per-question submission is available only in Practice mode.
   const handleSubmitAnswer = async () => {
     const currentQ = getCurrentQuestion();
     const answer = currentQ ? userAnswers.get(currentQ.questionId) : null;
